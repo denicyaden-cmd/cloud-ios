@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct CloudApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var app = AppModel()
     @Environment(\.scenePhase) private var scenePhase
 
@@ -33,10 +34,15 @@ struct CloudApp: App {
                 switch phase {
                 case .background, .inactive:
                     app.lockIfNeeded()
+                    if phase == .background {
+                        PhotoSync.shared.scheduleBackground()
+                    }
                 case .active:
                     if app.isLocked {
                         Task { await app.unlock() }
                     }
+                    UploadCenter.shared.resume()
+                    Task { await PhotoSync.shared.syncNow() }
                 default:
                     break
                 }

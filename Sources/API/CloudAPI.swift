@@ -86,6 +86,7 @@ final class CloudAPI {
             if let end = rest.firstIndex(of: "\"") { csrf = String(rest[..<end]) }
         }
         guard !csrf.isEmpty else { throw APIError.unauthorized }
+        Keychain.set(csrf, account: "csrf")
 
         guard let userStart = html.range(of: "user: ") else { return nil }
         let rest = html[userStart.upperBound...]
@@ -133,6 +134,7 @@ final class CloudAPI {
             }
         }
         csrf = ""
+        Keychain.delete("csrf")
     }
 
     // MARK: - GET/POST

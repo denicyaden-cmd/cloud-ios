@@ -130,6 +130,21 @@ struct RootView: View {
             Text("Введите название папки")
         }
         .onChange(of: tab) { _, _ in hideTabs = false }
+        .onReceive(NotificationCenter.default.publisher(for: .uploadProgress)) { note in
+            guard let name = note.userInfo?["name"] as? String,
+                  let progress = note.userInfo?["progress"] as? Double else { return }
+            app.showToast("Загружаю \(name)", progress: progress)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .uploadFinished)) { note in
+            let name = note.userInfo?["name"] as? String ?? ""
+            if let error = note.userInfo?["error"] as? String {
+                app.showToast("\(name): \(error)")
+            } else {
+                app.showToast("Загружено: \(name)")
+            }
+            Task { await app.refreshQuota() }
+            NotificationCenter.default.post(name: .cloudFilesChanged, object: nil)
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -178,19 +193,9 @@ struct RootView: View {
     }
 
     private func uploadOne(_ url: URL, parent: Int) async {
-        let name = url.lastPathComponent
-        app.showToast("Загружаю \(name)", progress: 0)
         do {
-            let result = try await app.api.upload(fileURL: url, name: name, parentId: parent) { value in
-                Task { @MainActor in
-                    app.showToast("Загружаю \(name)", progress: value)
-                }
-            }
-            if let errors = result.errors, !errors.isEmpty {
-                app.showToast(errors.joined(separator: "\n"))
-            } else {
-                app.showToast("Загружено: \(name)")
-            }
+            try UploadCenter.shared.enqueue(fileURL: url, name: url.lastPathComponent, parentId: parent)
+            app.showToast("В очереди: \(url.lastPathComponent)")
         } catch {
             app.report(error)
         }

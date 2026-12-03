@@ -207,6 +207,8 @@ struct ProfileView: View {
 struct SettingsView: View {
     let onClose: () -> Void
     @EnvironmentObject private var app: AppModel
+    @ObservedObject private var photoSync = PhotoSync.shared
+    @State private var uploadPending = 0
 
     var body: some View {
         ZStack {
@@ -241,6 +243,63 @@ struct SettingsView: View {
                             Rectangle().fill(C.card2).frame(height: 1)
                         }
 
+                        SectionTitle(text: "Автозагрузка", small: true)
+                        Toggle(isOn: Binding(
+                            get: { photoSync.enabled },
+                            set: { on in
+                                photoSync.enabled = on
+                                if on { Task { await photoSync.syncNow() } }
+                            }
+                        )) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Синхронизация галереи")
+                                    .font(F.body(16))
+                                    .foregroundStyle(C.tx)
+                                Text("Новые фото и видео уходят в облако")
+                                    .font(F.body(12))
+                                    .foregroundStyle(C.tx2)
+                            }
+                        }
+                        .tint(C.acc)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 14)
+                        .overlay(alignment: .bottom) {
+                            Rectangle().fill(C.card2).frame(height: 1)
+                        }
+
+                        Toggle(isOn: Binding(
+                            get: { photoSync.wifiOnly },
+                            set: { photoSync.wifiOnly = $0 }
+                        )) {
+                            Text("Загружать только по Wi-Fi")
+                                .font(F.body(16))
+                                .foregroundStyle(C.tx)
+                        }
+                        .tint(C.acc)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 14)
+                        .overlay(alignment: .bottom) {
+                            Rectangle().fill(C.card2).frame(height: 1)
+                        }
+
+                        MenuRow(icon: "ic_cloud", title: "Состояние", subtitle: photoSync.status, trailing: nil) {}
+                        MenuRow(icon: "ic_down", title: "В очереди", trailing: "\(uploadPending)") {}
+
+                        Button {
+                            Task { await photoSync.syncNow() }
+                        } label: {
+                            Text("Синхронизировать сейчас")
+                                .font(F.body(16, .semibold))
+                                .foregroundStyle(C.bar)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 46)
+                                .background(C.acc)
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 10)
+
                         SectionTitle(text: "Приложение", small: true)
                         MenuRow(icon: "ic_cloud", title: "Сервер", trailing: "cloud.cherfam.ru") {}
                         MenuRow(icon: "ic_dev", title: "Версия", trailing: appVersion) {}
@@ -254,6 +313,10 @@ struct SettingsView: View {
                     .padding(.bottom, 30)
                 }
             }
+        }
+        .onAppear { uploadPending = UploadCenter.shared.pending }
+        .onReceive(NotificationCenter.default.publisher(for: .uploadQueueChanged)) { _ in
+            uploadPending = UploadCenter.shared.pending
         }
     }
 
