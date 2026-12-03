@@ -1,6 +1,7 @@
 import SwiftUI
 import QuickLook
 import AVKit
+import CryptoKit
 
 extension URL {
     static func cloud(_ path: String, size: Int? = nil) -> URL? {
@@ -17,23 +18,47 @@ extension URL {
     }
 }
 
-/// Кэш миниатюр: NSCache + URLSession с общей сессией (cookie входа).
+/// Кэш миниатюр: NSCache + диск (Caches/thumbs) + URLSession с cookie входа.
 final class ThumbCache {
     static let shared = ThumbCache()
     private let cache = NSCache<NSString, UIImage>()
+    private let dir: URL
+
+    init() {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        dir = base.appendingPathComponent("thumbs", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        cache.countLimit = 400
+    }
+
+    private func fileKey(_ url: URL) -> String {
+        let digest = SHA256.hash(data: Data(url.absoluteString.utf8))
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
 
     func image(for url: URL) async -> UIImage? {
         let key = url.absoluteString as NSString
         if let cached = cache.object(forKey: key) { return cached }
+
+        let file = dir.appendingPathComponent(fileKey(url))
+        if let data = try? Data(contentsOf: file), let image = UIImage(data: data) {
+            cache.setObject(image, forKey: key)
+            return image
+        }
+
         guard let (data, response) = try? await URLSession.shared.data(from: url) else { return nil }
         if let http = response as? HTTPURLResponse, http.statusCode != 200 { return nil }
         guard let image = UIImage(data: data) else { return nil }
         cache.setObject(image, forKey: key)
+        try? data.write(to: file, options: .atomic)
         return image
     }
 
     func clear() {
         cache.removeAllObjects()
+        try? FileManager.default.removeItem(at: dir)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     }
 }
 

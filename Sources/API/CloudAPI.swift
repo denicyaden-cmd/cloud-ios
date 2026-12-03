@@ -257,6 +257,72 @@ final class CloudAPI {
         try await post("docs_unlock", ["password": password])
     }
 
+    // MARK: - Профиль и безопасность
+
+    func profileGet() async throws -> ProfileResponse { try await get("profile_get") }
+
+    @discardableResult
+    func profileSave(displayName: String, email: String) async throws -> EmptyResponse {
+        try await post("profile_save", ["display_name": displayName, "email": email])
+    }
+
+    @discardableResult
+    func passwordChange(old: String, new: String) async throws -> EmptyResponse {
+        try await post("password_change", ["old_password": old, "new_password": new])
+    }
+
+    @discardableResult
+    func sessionRevoke(id: String) async throws -> EmptyResponse {
+        try await post("session_revoke", ["id": id])
+    }
+
+    func sessionsRevokeOthers() async throws -> RevokeResponse {
+        try await post("sessions_revoke_others")
+    }
+
+    // MARK: - Публичные ссылки
+
+    func shares() async throws -> SharesResponse { try await get("shares") }
+
+    func shareGet(id: Int) async throws -> ShareGetResponse {
+        try await get("share_get", ["id": "\(id)"])
+    }
+
+    func shareSet(id: Int, on: Bool, days: Int = 0, password: String = "") async throws -> ShareSetResponse {
+        try await post("share_set", [
+            "id": "\(id)",
+            "on": on ? "1" : "0",
+            "days": "\(days)",
+            "password": password,
+        ])
+    }
+
+    // MARK: - Служебное
+
+    func dirSizes(folderId: Int) async throws -> DirSizesResponse {
+        try await get("dir_sizes", ["folder_id": "\(folderId)"])
+    }
+
+    func duplicates() async throws -> LibraryResponse { try await library(kind: "dups") }
+
+    func docsState() async throws -> DocsStateResponse { try await get("docs_state") }
+
+    @discardableResult
+    func docsCtl(_ cmd: String) async throws -> EmptyResponse {
+        try await post("docs_ctl", ["cmd": cmd])
+    }
+
+    @discardableResult
+    func docSetType(ids: [Int], type: String) async throws -> EmptyResponse {
+        try await post("doc_set_type", ["type": type], ids: ids)
+    }
+
+    // MARK: - Админ
+
+    func adminStats() async throws -> AdminStats { try await get("admin_stats") }
+
+    func adminUsers() async throws -> AdminUsersResponse { try await get("admin_users") }
+
     // MARK: - Загрузка
 
     func upload(fileURL: URL, name: String, parentId: Int, progress: @escaping (Double) -> Void) async throws -> UploadResponse {

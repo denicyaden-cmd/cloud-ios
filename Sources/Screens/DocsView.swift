@@ -34,6 +34,7 @@ struct DocsView: View {
     @State private var showTrash = false
     @State private var unlockPassword = ""
     @State private var showUnlock = false
+    @State private var docsState: DocsStateResponse?
 
     private let dock: [DocKind] = [
         .init(kind: "pdf", title: "PDF", icon: "ic_k_pdf", color: Color(hex: 0xFF5A4F)),
@@ -123,6 +124,9 @@ struct DocsView: View {
 
             if query.trimmingCharacters(in: .whitespaces).isEmpty {
                 ScrollView {
+                    if let state = docsState, state.enabled == true {
+                        statusBanner(state)
+                    }
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                         personalTile
                         ForEach(dock.filter { (counts?.counts[$0.kind] ?? 0) > 0 }) { item in
@@ -140,6 +144,71 @@ struct DocsView: View {
             }
         }
         .onChange(of: query) { _, value in scheduleSearch(value) }
+    }
+
+    private func statusBanner(_ state: DocsStateResponse) -> some View {
+        let total = state.counts?.total ?? 0
+        let done = state.counts?.done ?? 0
+        let ratio = total > 0 ? Double(done) / Double(total) : (state.state == "done" ? 1 : 0)
+        let paused = state.paused == true
+        let subtitle: String
+        if paused {
+            subtitle = "Приостановлено · \(done) из \(total)"
+        } else if total > 0 {
+            subtitle = "Обработано \(done) из \(total)"
+        } else {
+            subtitle = "Сервер разбирает файлы по ночам"
+        }
+        return Button {
+            guard state.admin == true else { return }
+            actions.menu(MenuSpec(items: [
+                MenuSheet.Item(icon: "ic_play", title: "Разобрать сейчас") { docCtl("run_now") },
+                MenuSheet.Item(icon: "ic_moon", title: "Пауза") { docCtl("pause") },
+                MenuSheet.Item(icon: "ic_sun", title: "Продолжить") { docCtl("resume") },
+            ]))
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Icon("ic_docs", size: 20, color: C.acc)
+                    Text("Умные документы")
+                        .font(F.body(15, .semibold))
+                        .foregroundStyle(C.tx)
+                    Spacer()
+                    if state.admin == true {
+                        Text("управление")
+                            .font(F.body(11))
+                            .foregroundStyle(C.tx2)
+                    }
+                }
+                Text(subtitle)
+                    .font(F.body(12))
+                    .foregroundStyle(C.tx2)
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color(hex: 0x284F82))
+                        Capsule().fill(paused ? C.yel : C.acc)
+                            .frame(width: max(0, min(1, ratio)) * geo.size.width)
+                    }
+                }
+                .frame(height: 5)
+            }
+            .padding(14)
+            .background(C.card)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func docCtl(_ cmd: String) {
+        Task {
+            do {
+                try await app.api.docsCtl(cmd)
+                app.showToast("Команда отправлена")
+                await loadCounts()
+            } catch { app.report(error) }
+        }
     }
 
     private var personalTile: some View {
@@ -373,6 +442,7 @@ struct DocsView: View {
 
     private func loadCounts() async {
         counts = try? await app.api.libraryCounts()
+        docsState = try? await app.api.docsState()
     }
 
     private func loadKind(_ kind: String) async {

@@ -5,13 +5,21 @@ struct ProfileView: View {
     let actions: RootActions
 
     @EnvironmentObject private var app: AppModel
+    @State private var profile: ProfileResponse?
     @State private var quota: QuotaResponse?
     @State private var showTrash = false
     @State private var showSettings = false
+    @State private var showFavorites = false
+    @State private var showShares = false
+    @State private var showDups = false
+    @State private var showSessions = false
+    @State private var showEdit = false
+    @State private var showPassword = false
+    @State private var showAdmin = false
 
-    private var used: Int { quota?.used ?? app.quota?.used ?? 0 }
-    private var total: Int { quota?.quota ?? app.quota?.quota ?? 0 }
-    private var unlimited: Bool { quota?.unlimited ?? app.quota?.unlimited ?? false }
+    private var used: Int { profile?.used ?? quota?.used ?? app.quota?.used ?? 0 }
+    private var total: Int { profile?.quota ?? quota?.quota ?? app.quota?.quota ?? 0 }
+    private var unlimited: Bool { profile?.unlimited ?? quota?.unlimited ?? app.quota?.unlimited ?? false }
 
     var body: some View {
         OverlaySheet(full: true, onClose: onClose) {
@@ -19,10 +27,25 @@ struct ProfileView: View {
                 VStack(spacing: 0) {
                     profileHeader
                     quotaCard
-                    autoloadRow
+                    if let profile, !profile.storage.isEmpty {
+                        storageCard(profile.storage)
+                    }
 
-                    SectionTitle(text: "Облако", small: true)
+                    SectionTitle(text: "Мои файлы", small: true)
+                    MenuRow(icon: "ic_link", title: "Избранное", subtitle: "Файлы с сердцем") { showFavorites = true }
+                    MenuRow(icon: "ic_link", title: "Публичные ссылки", subtitle: "Доступ по ссылке") { showShares = true }
+                    MenuRow(icon: "ic_copy", title: "Дубликаты", subtitle: "Одинаковые файлы") { showDups = true }
                     MenuRow(icon: "ic_trash", title: "Корзина") { showTrash = true }
+
+                    SectionTitle(text: "Аккаунт", small: true)
+                    MenuRow(icon: "ic_user", title: "Профиль", subtitle: profile?.user.email) { showEdit = true }
+                    MenuRow(icon: "ic_lock", title: "Сменить пароль") { showPassword = true }
+                    MenuRow(icon: "ic_dev", title: "Устройства", subtitle: sessionSubtitle) { showSessions = true }
+                    if app.user?.isAdmin == true {
+                        MenuRow(icon: "ic_users", title: "Админ", subtitle: "Пользователи и диск") { showAdmin = true }
+                    }
+
+                    SectionTitle(text: "Приложение", small: true)
                     MenuRow(icon: "ic_gear", title: "Настройки") { showSettings = true }
 
                     Button {
@@ -51,20 +74,39 @@ struct ProfileView: View {
             }
             .padding(.bottom, 20)
         }
-        .task {
-            quota = try? await app.api.quota()
-            app.quota = quota
+        .task { await load() }
+        .overlay {
+            if showTrash { TrashView(onClose: { showTrash = false }) }
         }
         .overlay {
-            if showTrash {
-                TrashView(onClose: { showTrash = false })
-            }
+            if showSettings { SettingsView(onClose: { showSettings = false }) }
         }
         .overlay {
-            if showSettings {
-                SettingsView(onClose: { showSettings = false })
-            }
+            if showFavorites { FavoritesView(onClose: { showFavorites = false }, actions: actions) }
         }
+        .overlay {
+            if showShares { SharesView(onClose: { showShares = false }, actions: actions) }
+        }
+        .overlay {
+            if showDups { DuplicatesView(onClose: { showDups = false }, actions: actions) }
+        }
+        .overlay {
+            if showSessions { SessionsView(onClose: { showSessions = false }) }
+        }
+        .overlay {
+            if showEdit { ProfileEditView(onClose: { showEdit = false }) }
+        }
+        .overlay {
+            if showPassword { PasswordView(onClose: { showPassword = false }) }
+        }
+        .overlay {
+            if showAdmin { AdminView(onClose: { showAdmin = false }) }
+        }
+    }
+
+    private var sessionSubtitle: String? {
+        guard let sessions = profile?.sessions else { return nil }
+        return sessions.count > 1 ? "Сеансов: \(sessions.count)" : nil
     }
 
     private var profileHeader: some View {
@@ -127,34 +169,38 @@ struct ProfileView: View {
         .padding(.bottom, 12)
     }
 
-    private var autoloadRow: some View {
-        Button {
-            onClose()
-            actions.goTab(.gallery)
-        } label: {
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 14).fill(Color(hex: 0x1E2A44))
-                    Icon("ic_cloud", size: 26, color: C.acc)
-                }
-                .frame(width: 46, height: 46)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Автозагрузка в Облако")
-                        .font(F.body(16))
+    private func storageCard(_ rows: [StorageRow]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(rows.filter { $0.count > 0 }) { row in
+                HStack(spacing: 10) {
+                    Text(row.label)
+                        .font(F.body(15))
                         .foregroundStyle(C.tx)
-                    Text("Загружайте фото кнопкой «+»")
-                        .font(F.body(13))
+                    Spacer()
+                    Text("\(row.count)")
+                        .font(F.mono(12))
+                        .foregroundStyle(C.tx2)
+                    Text(row.sizeH ?? Format.bytes(row.bytes))
+                        .font(F.body(13, .medium))
                         .foregroundStyle(C.tx2)
                 }
-                Spacer()
+                .padding(.horizontal, 16)
+                .padding(.vertical, 9)
+                .overlay(alignment: .bottom) {
+                    Rectangle().fill(C.rowLine).frame(height: 1)
+                }
             }
-            .padding(12)
-            .background(C.card)
-            .clipShape(RoundedRectangle(cornerRadius: 18))
-            .padding(.horizontal, 16)
-            .padding(.bottom, 12)
         }
-        .buttonStyle(.plain)
+        .background(C.card.opacity(0.5))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .padding(.horizontal, 16)
+        .padding(.bottom, 4)
+    }
+
+    private func load() async {
+        quota = try? await app.api.quota()
+        app.quota = quota
+        profile = try? await app.api.profileGet()
     }
 }
 
@@ -213,8 +259,8 @@ struct SettingsView: View {
 
     private var appVersion: String {
         let info = Bundle.main.infoDictionary
-        let version = info?["CFBundleShortVersionString"] as? String ?? "1.0"
-        let build = info?["CFBundleVersion"] as? String ?? "1"
+        let version = info?["CFBundleShortVersionString"] as? String ?? "1.1"
+        let build = info?["CFBundleVersion"] as? String ?? "2"
         return "\(version) (\(build))"
     }
 }

@@ -195,6 +195,7 @@ struct FileRow: View {
     let item: FileItem
     var showInfo: Bool = true
     var selected: Bool = false
+    var sizeText: String? = nil
     var onInfo: (() -> Void)? = nil
 
     var body: some View {
@@ -212,7 +213,12 @@ struct FileRow: View {
                         .foregroundStyle(C.tx2)
                         .lineLimit(1)
                 } else if !item.isDir {
-                    Text(Format.meta(item))
+                    Text(sizeText ?? Format.meta(item))
+                        .font(F.body(13))
+                        .foregroundStyle(C.tx2)
+                        .lineLimit(1)
+                } else if let sizeText {
+                    Text(sizeText)
                         .font(F.body(13))
                         .foregroundStyle(C.tx2)
                         .lineLimit(1)
