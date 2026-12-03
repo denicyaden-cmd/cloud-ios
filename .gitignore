@@ -1,0 +1,7 @@
+build/
+DerivedData/
+.asset-tmp/
+.DS_Store
+*.ipa
+*.xcarchive
+xcuserdata/
