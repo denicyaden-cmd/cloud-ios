@@ -240,10 +240,6 @@ final class CloudAPI {
         try await post("trash_empty")
     }
 
-    func shareSet(id: Int, on: Bool) async throws -> EmptyResponse {
-        try await post("share_set", ["id": "\(id)", "on": on ? "1" : "0"])
-    }
-
     func docTypes() async throws -> DocTypesResponse {
         try await get("doc_types")
     }

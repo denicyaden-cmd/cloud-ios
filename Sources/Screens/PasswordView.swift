@@ -94,8 +94,8 @@ struct PasswordView: View {
                 try await app.api.passwordChange(old: old, new: new)
                 app.showToast("Пароль изменён")
                 onClose()
-            } catch {
-                error = error.localizedDescription
+            } catch let err {
+                error = err.localizedDescription
             }
             busy = false
         }
