@@ -63,8 +63,14 @@ struct RemoteImage: View {
 /// Верхняя панель: .top из m.css.
 struct TopBar<Left: View, Right: View>: View {
     let title: String
-    @ViewBuilder var left: Left
-    @ViewBuilder var right: Right
+    let left: Left
+    let right: Right
+
+    init(title: String, @ViewBuilder left: () -> Left, @ViewBuilder right: () -> Right) {
+        self.title = title
+        self.left = left()
+        self.right = right()
+    }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -145,9 +151,15 @@ struct Grabber: View {
 
 /// Нижний лист поверх контента — .sheet / .sheet.full из m.css.
 struct OverlaySheet<Content: View>: View {
-    var full = false
+    let full: Bool
     let onClose: () -> Void
-    @ViewBuilder var content: Content
+    let content: Content
+
+    init(full: Bool = false, onClose: @escaping () -> Void, @ViewBuilder content: () -> Content) {
+        self.full = full
+        self.onClose = onClose
+        self.content = content()
+    }
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -186,6 +198,11 @@ struct MenuSheet: View {
 
     let items: [Item]
     let onClose: () -> Void
+
+    init(items: [Item], onClose: @escaping () -> Void) {
+        self.items = items
+        self.onClose = onClose
+    }
 
     var body: some View {
         OverlaySheet(onClose: onClose) {

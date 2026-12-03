@@ -58,7 +58,11 @@ final class AppModel: ObservableObject {
         loginError = nil
         do {
             let resolved = try await api.login(login: login, password: password)
-            user = resolved ?? (try? await api.refreshSessionInfo())
+            if let resolved {
+                user = resolved
+            } else {
+                user = try? await api.refreshSessionInfo()
+            }
             quota = try? await api.quota()
             if remember {
                 Keychain.credentials = .init(login: login, password: password)

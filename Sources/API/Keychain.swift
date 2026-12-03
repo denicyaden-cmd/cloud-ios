@@ -15,10 +15,10 @@ enum Keychain {
 
     static func set(_ value: String, account: String) {
         guard let data = value.data(using: .utf8) else { return }
+        SecItemDelete(query(account) as CFDictionary)
         var q = query(account)
         q[kSecValueData as String] = data
         q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemDelete(q as CFDictionary)
         SecItemAdd(q as CFDictionary, nil)
     }
 
