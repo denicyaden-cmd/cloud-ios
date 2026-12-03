@@ -212,7 +212,7 @@ struct PreviewView: View {
     private func videoStage(_ item: FileItem) -> some View {
         Group {
             if let url = inlineURL(item.id) {
-                CookieVideoPlayer(url: url, cookie: app.api.cookieHeader(for: url))
+                CookieVideoPlayer(url: url, cookies: HTTPCookieStorage.shared.cookies(for: url) ?? [])
             }
         }
     }

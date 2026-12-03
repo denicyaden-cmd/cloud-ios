@@ -95,7 +95,7 @@ struct ProfileView: View {
 
     private var quotaCard: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Занято \(Format.bytesComma(used)) из \(unlimited ? "∞" : Format.bytesComma(total))")
+            Text("Занято \(Format.bytesComma(used)) из \(Format.bytesComma(total))")
                 .font(F.body(16, .semibold))
                 .foregroundStyle(C.tx)
 

@@ -300,13 +300,12 @@ struct QuickLookView: UIViewControllerRepresentable {
 /// Видео с cookie-сессией (AVPlayer не берёт cookie из HTTPCookieStorage сам).
 struct CookieVideoPlayer: UIViewControllerRepresentable {
     let url: URL
-    let cookie: String
+    let cookies: [HTTPCookie]
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let controller = AVPlayerViewController()
         var options: [String: Any] = [:]
-        if !cookie.isEmpty {
-            let cookies = HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": cookie], for: url)
+        if !cookies.isEmpty {
             options["AVURLAssetHTTPCookiesKey"] = cookies
         }
         let asset = AVURLAsset(url: url, options: options)
