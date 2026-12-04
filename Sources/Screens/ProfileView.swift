@@ -25,6 +25,19 @@ struct ProfileView: View {
         OverlaySheet(full: true, onClose: onClose) {
             ScrollView {
                 VStack(spacing: 0) {
+                    HStack {
+                        Button(action: onClose) {
+                            Icon("ic_close", size: 18, color: C.tx)
+                                .frame(width: 34, height: 34)
+                                .background(C.card)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.top, 2)
+
                     profileHeader
                     quotaCard
                     if let profile, !profile.storage.isEmpty {

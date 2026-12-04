@@ -363,7 +363,7 @@ struct ZoomableImage: View {
                                     }
                                 }
                         )
-                        .simultaneousGesture(
+                        .gesture(
                             DragGesture()
                                 .onChanged { value in
                                     guard scale > 1.01 else { return }
@@ -375,7 +375,8 @@ struct ZoomableImage: View {
                                 .onEnded { _ in
                                     guard scale > 1.01 else { return }
                                     lastOffset = offset
-                                }
+                                },
+                            including: scale > 1.01 ? .all : .none
                         )
                         .onTapGesture(count: 2) {
                             withAnimation(.easeInOut(duration: 0.2)) {
