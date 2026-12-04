@@ -142,6 +142,7 @@ struct RootView: View {
             } else {
                 app.showToast("Загружено: \(name)")
             }
+            guard UploadCenter.shared.pending == 0 else { return }
             Task { await app.refreshQuota() }
             NotificationCenter.default.post(name: .cloudFilesChanged, object: nil)
         }
@@ -194,7 +195,7 @@ struct RootView: View {
 
     private func uploadOne(_ url: URL, parent: Int) async {
         do {
-            try UploadCenter.shared.enqueue(fileURL: url, name: url.lastPathComponent, parentId: parent)
+            try await UploadCenter.shared.enqueue(fileURL: url, name: url.lastPathComponent, parentId: parent)
             app.showToast("В очереди: \(url.lastPathComponent)")
         } catch {
             app.report(error)

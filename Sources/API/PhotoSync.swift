@@ -15,6 +15,8 @@ final class PhotoSync: ObservableObject {
     @Published private(set) var lastSync: Date?
     @Published private(set) var queued = 0
 
+    private var syncing = false
+
     private let defaults = UserDefaults.standard
     private let doneKey = "gallerySync.done"
     private let pendingKey = "gallerySync.pending"
@@ -51,6 +53,9 @@ final class PhotoSync: ObservableObject {
     // MARK: - Синхронизация
 
     func syncNow() async {
+        guard !syncing else { return }
+        syncing = true
+        defer { syncing = false }
         guard enabled else {
             status = "Выключено"
             return
@@ -66,7 +71,7 @@ final class PhotoSync: ObservableObject {
 
         let done = doneIds
         let pending = pendingIds
-        let assets = fetchNewAssets(limit: 40, excluding: done.union(pending))
+        let assets = fetchNewAssets(limit: 12, excluding: done.union(pending))
         guard !assets.isEmpty else {
             status = pending.isEmpty ? "Всё загружено" : "Ждёт: \(pending.count)"
             return
@@ -76,9 +81,10 @@ final class PhotoSync: ObservableObject {
         var added = 0
         for asset in assets {
             if Task.isCancelled { break }
+            await Task.yield()
             guard let exported = await export(asset) else { continue }
             do {
-                try UploadCenter.shared.enqueue(
+                try await UploadCenter.shared.enqueue(
                     fileURL: exported.url,
                     name: exported.name,
                     parentId: 0,

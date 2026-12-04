@@ -44,10 +44,13 @@ final class UploadCenter: NSObject {
     }()
 
     private let dir: URL
+    private let ioQueue = DispatchQueue(label: "ru.cherfam.cloud.upload-io", qos: .utility)
     private var jobs: [UploadJob] = []
     private var running: String?
     private var responses: [Int: Data] = [:]
     private var backgroundCompletion: (() -> Void)?
+    private var lastProgressAt = Date.distantPast
+    private var lastProgressValue: Double = -1
 
     var pending: Int { jobs.count }
     var isRunning: Bool { running != nil }
@@ -76,13 +79,22 @@ final class UploadCenter: NSObject {
         process()
     }
 
-    func enqueue(fileURL: URL, name: String, parentId: Int, assetId: String? = nil) throws {
+    func enqueue(fileURL: URL, name: String, parentId: Int, assetId: String? = nil) async throws {
         let attrs = try FileManager.default.attributesOfItem(atPath: fileURL.path)
         let size = (attrs[.size] as? NSNumber)?.intValue ?? 0
         let id = UUID().uuidString
         let safeName = name.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: ":", with: "_")
         let stored = dir.appendingPathComponent(id + "-" + safeName)
-        try FileManager.default.copyItem(at: fileURL, to: stored)
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            ioQueue.async {
+                do {
+                    try FileManager.default.moveItem(at: fileURL, to: stored)
+                    continuation.resume()
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
         let total = max(1, (size + UploadCenter.chunkSize - 1) / UploadCenter.chunkSize)
         let job = UploadJob(
             id: id,
@@ -97,10 +109,12 @@ final class UploadCenter: NSObject {
             boundary: "----CloudBG" + id.replacingOccurrences(of: "-", with: ""),
             retries: 0
         )
-        jobs.append(job)
-        save()
-        notifyQueue()
-        process()
+        await MainActor.run {
+            jobs.append(job)
+            save()
+            notifyQueue()
+            process()
+        }
     }
 
     func clearAll() {
@@ -122,20 +136,31 @@ final class UploadCenter: NSObject {
             notifyFinished(name: job.name, error: "Нужен вход в облако")
             return
         }
-        guard let bodyURL = buildBody(job, csrf: csrf) else {
-            notifyFinished(name: job.name, error: "Не удалось собрать запрос")
-            return
-        }
-        var request = URLRequest(url: CloudAPI.base.appendingPathComponent("/core/api.php"))
-        request.httpMethod = "POST"
-        request.setValue("multipart/form-data; boundary=\(job.boundary)", forHTTPHeaderField: "Content-Type")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.allowsCellularAccess = !UserDefaults.standard.bool(forKey: "gallerySync.wifiOnly")
-
-        let task = session.uploadTask(with: request, fromFile: bodyURL)
-        task.taskDescription = job.id
         running = job.id
-        task.resume()
+        lastProgressValue = -1
+        lastProgressAt = .distantPast
+        ioQueue.async { [weak self] in
+            guard let self else { return }
+            let bodyURL = self.buildBody(job, csrf: csrf)
+            DispatchQueue.main.async {
+                guard self.running == job.id else { return }
+                guard let bodyURL else {
+                    self.running = nil
+                    self.notifyFinished(name: job.name, error: "Не удалось собрать запрос")
+                    self.process()
+                    return
+                }
+                var request = URLRequest(url: CloudAPI.base.appendingPathComponent("/core/api.php"))
+                request.httpMethod = "POST"
+                request.setValue("multipart/form-data; boundary=\(job.boundary)", forHTTPHeaderField: "Content-Type")
+                request.setValue("application/json", forHTTPHeaderField: "Accept")
+                request.allowsCellularAccess = !UserDefaults.standard.bool(forKey: "gallerySync.wifiOnly")
+
+                let task = self.session.uploadTask(with: request, fromFile: bodyURL)
+                task.taskDescription = job.id
+                task.resume()
+            }
+        }
     }
 
     private func buildBody(_ job: UploadJob, csrf: String) -> URL? {
@@ -330,6 +355,10 @@ extension UploadCenter: URLSessionDataDelegate {
                   let job = self.jobs.first(where: { $0.id == id }) else { return }
             let fraction = totalBytesExpectedToSend > 0 ? Double(totalBytesSent) / Double(totalBytesExpectedToSend) : 0
             let overall = (Double(job.index) + fraction) / Double(max(1, job.total))
+            let now = Date()
+            guard overall - self.lastProgressValue >= 0.01 || now.timeIntervalSince(self.lastProgressAt) >= 0.4 else { return }
+            self.lastProgressValue = overall
+            self.lastProgressAt = now
             NotificationCenter.default.post(
                 name: .uploadProgress,
                 object: nil,
