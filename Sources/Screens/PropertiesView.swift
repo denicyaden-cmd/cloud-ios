@@ -191,13 +191,15 @@ struct PropertiesView: View {
             items.append(.init(icon: "ic_users", title: "Доступ пользователям…") { showGrants = true })
         }
         if !item.isDir {
-            items.append(.init(icon: "ic_link", title: share?.url == nil ? "Создать публичную ссылку" : "Скопировать ссылку") {
-                shareAction()
-            })
-            if share?.url != nil {
-                items.append(.init(icon: "ic_trash", title: "Отозвать ссылку", danger: true) {
-                    confirmRevoke = true
+            if !readOnly {
+                items.append(.init(icon: "ic_link", title: share?.url == nil ? "Создать публичную ссылку" : "Скопировать ссылку") {
+                    shareAction()
                 })
+                if share?.url != nil {
+                    items.append(.init(icon: "ic_trash", title: "Отозвать ссылку", danger: true) {
+                        confirmRevoke = true
+                    })
+                }
             }
             items.append(.init(icon: "ic_down", title: "Скачать") { download() })
         }
