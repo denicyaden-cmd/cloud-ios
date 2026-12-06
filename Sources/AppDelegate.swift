@@ -8,7 +8,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         PhotoSync.shared.registerBackgroundTask()
+        PhotoSync.shared.scheduleBackground()
         _ = UploadCenter.shared
+        UploadCenter.shared.resume()
+        Task { await InboxImporter.shared.importPending() }
         return true
     }
 

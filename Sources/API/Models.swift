@@ -26,9 +26,15 @@ struct FileItem: Codable, Identifiable, Hashable {
     var hasPw: Int?
     var downloads: Int?
     var path: String?
+    var sharedWithMe: Bool?
+    var canWrite: Bool?
+    var owner: String?
+    var ownerName: String?
+    var rootId: Int?
 
     var isImage: Bool { kind == "img" }
     var isVideo: Bool { kind == "vid" }
+    var readOnlyShared: Bool { sharedWithMe == true && canWrite != true }
 
     static func == (lhs: FileItem, rhs: FileItem) -> Bool { lhs.id == rhs.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
@@ -49,6 +55,46 @@ struct ListResponse: Codable {
     var unlimited: Bool
     var sort: String
     var dir: String
+    var access: AccessInfo?
+}
+
+/// Права на текущую папку: своя или открытая другим пользователем.
+struct AccessInfo: Codable, Hashable {
+    var shared: Bool?
+    var canWrite: Bool?
+    var owner: String?
+    var ownerName: String?
+    var rootId: Int?
+    var rootName: String?
+
+    var isShared: Bool { shared == true }
+    var writable: Bool { canWrite == true }
+}
+
+/// Пользователь облака (для выдачи доступа).
+struct UserLite: Codable, Identifiable, Hashable {
+    var id: Int
+    var username: String
+    var name: String
+}
+
+struct UsersListResponse: Codable { var users: [UserLite] }
+
+/// Выданный доступ к файлу/папке.
+struct Grant: Codable, Identifiable, Hashable {
+    var userId: Int
+    var username: String
+    var name: String
+    var canWrite: Bool
+    var createdAt: String?
+    var id: Int { userId }
+}
+
+struct GrantsResponse: Codable { var grants: [Grant] }
+
+struct SharedInResponse: Codable {
+    var items: [FileItem]
+    var count: Int?
 }
 
 struct LibraryResponse: Codable {

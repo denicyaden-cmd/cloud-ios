@@ -285,7 +285,8 @@ final class UploadCenter: NSObject {
             process()
         } else {
             save()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+            let delay = min(300.0, 8.0 * pow(2.0, Double(max(0, job.retries - 1))))
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                 self?.process()
             }
         }

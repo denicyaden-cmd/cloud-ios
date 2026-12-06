@@ -282,6 +282,26 @@ final class CloudAPI {
 
     func shares() async throws -> SharesResponse { try await get("shares") }
 
+    // MARK: - Общий доступ между пользователями
+
+    func sharedIn() async throws -> SharedInResponse { try await get("shared_in") }
+
+    func usersList() async throws -> UsersListResponse { try await get("users_list") }
+
+    func shareUsers(id: Int) async throws -> GrantsResponse {
+        try await get("share_users", ["id": "\(id)"])
+    }
+
+    @discardableResult
+    func shareUserSet(id: Int, userId: Int, on: Bool, canWrite: Bool) async throws -> EmptyResponse {
+        try await post("share_user_set", [
+            "id": "\(id)",
+            "user_id": "\(userId)",
+            "on": on ? "1" : "0",
+            "can_write": canWrite ? "1" : "0",
+        ])
+    }
+
     func shareGet(id: Int) async throws -> ShareGetResponse {
         try await get("share_get", ["id": "\(id)"])
     }

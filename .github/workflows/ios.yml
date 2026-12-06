@@ -19,7 +19,7 @@ jobs:
 
       - name: Build unsigned app
         run: |
-          xcodebuild -project Cloud.xcodeproj -target Cloud -configuration Release \
+          xcodebuild -project Cloud.xcodeproj -scheme Cloud -configuration Release \
             -sdk iphoneos \
             SYMROOT="$PWD/build" OBJROOT="$PWD/build/obj" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \

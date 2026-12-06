@@ -8,8 +8,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.9"
-    MARKETING_VERSION: "1.2.2"
-    CURRENT_PROJECT_VERSION: "5"
+    MARKETING_VERSION: "1.3.0"
+    CURRENT_PROJECT_VERSION: "6"
     TARGETED_DEVICE_FAMILY: "1,2"
     ENABLE_USER_SCRIPT_SANDBOXING: NO
     SWIFT_STRICT_CONCURRENCY: minimal
@@ -22,6 +22,9 @@ targets:
       - path: Sources
       - path: Resources
         buildPhase: resources
+    dependencies:
+      - target: CloudShare
+        embed: true
     info:
       path: Sources/Info.plist
       properties:
@@ -65,7 +68,50 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: ru.cherfam.cloud
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Manual
+        CODE_SIGN_ENTITLEMENTS: Sources/Cloud.entitlements
         DEVELOPMENT_TEAM: ""
         GENERATE_INFOPLIST_FILE: NO
         SUPPORTS_MACCATALYST: NO
         ENABLE_BITCODE: NO
+  CloudShare:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: ShareExt
+      - path: Sources/Shared
+    info:
+      path: ShareExt/Info.plist
+      properties:
+        CFBundleDisplayName: Облако
+        CFBundleName: CloudShare
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: ru
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsFileWithMaxCount: 10
+              NSExtensionActivationSupportsImageWithMaxCount: 10
+              NSExtensionActivationSupportsMovieWithMaxCount: 10
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ru.cherfam.cloud.share
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_ENTITLEMENTS: ShareExt/ShareExt.entitlements
+        DEVELOPMENT_TEAM: ""
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+        ENABLE_BITCODE: NO
+schemes:
+  Cloud:
+    build:
+      targets:
+        Cloud: all
+        CloudShare: all
+    run:
+      config: Debug
+    archive:
+      config: Release

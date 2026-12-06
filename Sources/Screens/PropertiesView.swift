@@ -20,6 +20,9 @@ struct PropertiesView: View {
     @State private var docTypes: [DocType] = []
     @State private var docTypeMenu: MenuSpec?
     @State private var downloading = false
+    @State private var showGrants = false
+
+    private var readOnly: Bool { item.readOnlyShared }
 
     init(item: FileItem, actions: RootActions, onClose: @escaping () -> Void, onChanged: @escaping () -> Void) {
         _item = State(initialValue: item)
@@ -58,6 +61,10 @@ struct PropertiesView: View {
                             kvRow("Размер", Format.bytes(item.size))
                         }
                         kvRow("Изменён", Format.dateTimeText(item.modifiedAt ?? item.createdAt))
+                        if item.sharedWithMe == true {
+                            kvRow("Владелец", item.ownerName ?? item.owner ?? "—")
+                            kvRow("Доступ", item.canWrite == true ? "запись" : "только чтение")
+                        }
                         if shareLoaded {
                             kvRow("Публичная ссылка", share?.url == nil ? "нет" : "есть")
                         }
@@ -69,16 +76,24 @@ struct PropertiesView: View {
                 }
             }
 
-            BottomActionBar(actions: [
-                .init(icon: "ic_move") { transfer = .move },
-                .init(icon: "ic_copy") { transfer = .copy },
-                .init(icon: "ic_pencil") {
-                    renameText = item.name
-                    showRename = true
-                },
-                .init(icon: "ic_more") { showMore = true },
-                .init(icon: "ic_trash", danger: true) { confirmDelete = true },
-            ])
+            if readOnly {
+                BottomActionBar(actions: [
+                    .init(icon: "ic_copy") { transfer = .copy },
+                    .init(icon: "ic_down") { download() },
+                    .init(icon: "ic_more") { showMore = true },
+                ])
+            } else {
+                BottomActionBar(actions: [
+                    .init(icon: "ic_move") { transfer = .move },
+                    .init(icon: "ic_copy") { transfer = .copy },
+                    .init(icon: "ic_pencil") {
+                        renameText = item.name
+                        showRename = true
+                    },
+                    .init(icon: "ic_more") { showMore = true },
+                    .init(icon: "ic_trash", danger: true) { confirmDelete = true },
+                ])
+            }
         }
         .background(C.bg)
         .task { await loadMeta() }
@@ -90,6 +105,11 @@ struct PropertiesView: View {
         .overlay {
             if let docTypeMenu {
                 MenuSheet(items: docTypeMenu.items) { self.docTypeMenu = nil }
+            }
+        }
+        .overlay {
+            if showGrants {
+                GrantsView(item: item, onClose: { showGrants = false })
             }
         }
         .overlay {
@@ -167,6 +187,9 @@ struct PropertiesView: View {
         items.append(.init(icon: "ic_info", title: favorite ? "Убрать из избранного" : "В избранное") {
             toggleFavorite()
         })
+        if !readOnly && item.sharedWithMe != true {
+            items.append(.init(icon: "ic_users", title: "Доступ пользователям…") { showGrants = true })
+        }
         if !item.isDir {
             items.append(.init(icon: "ic_link", title: share?.url == nil ? "Создать публичную ссылку" : "Скопировать ссылку") {
                 shareAction()
@@ -178,7 +201,7 @@ struct PropertiesView: View {
             }
             items.append(.init(icon: "ic_down", title: "Скачать") { download() })
         }
-        if !docTypes.isEmpty && !item.isDir {
+        if !readOnly && !docTypes.isEmpty && !item.isDir {
             items.append(.init(icon: "ic_docs", title: "Раздел документа…") { showDocTypeMenu() })
         }
         return items
@@ -227,7 +250,7 @@ struct PropertiesView: View {
         if let state = try? await app.api.docsState(), let types = state.types {
             docTypes = types
         }
-        if !item.isDir, let result = try? await app.api.shareGet(id: item.id) {
+        if !readOnly, !item.isDir, let result = try? await app.api.shareGet(id: item.id) {
             share = result.share
         }
         shareLoaded = true

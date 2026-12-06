@@ -5,22 +5,31 @@ import UniformTypeIdentifiers
 import BackgroundTasks
 
 /// Синхронизация галереи: новые фото и видео из «Фото» уходят в облако через UploadCenter.
+/// Работает пакетами с бюджетом времени, чтобы не упереться в лимит фоновой задачи iOS.
 @MainActor
 final class PhotoSync: ObservableObject {
     static let shared = PhotoSync()
 
     static let taskIdentifier = "ru.cherfam.cloud.sync"
 
+    /// Сколько времени отводим на один проход (iOS обычно даёт ~30 с).
+    private let timeBudget: TimeInterval = 22
+    /// Сколько файлов максимум ставим в очередь за один проход.
+    private let batchLimit = 60
+
     @Published private(set) var status = "Выключено"
     @Published private(set) var lastSync: Date?
     @Published private(set) var queued = 0
 
     private var syncing = false
+    private var syncCancelled = false
+    private var bgTask: Task<Void, Never>?
 
     private let defaults = UserDefaults.standard
     private let doneKey = "gallerySync.done"
     private let pendingKey = "gallerySync.pending"
     private let lastKey = "gallerySync.last"
+    private let cursorKey = "gallerySync.cursor"
 
     var enabled: Bool {
         get { defaults.bool(forKey: "gallerySync.enabled") }
@@ -32,17 +41,20 @@ final class PhotoSync: ObservableObject {
         set { defaults.set(newValue, forKey: "gallerySync.wifiOnly") }
     }
 
-    private var doneIds: Set<String> {
-        get { Set(defaults.stringArray(forKey: doneKey) ?? []) }
-        set {
-            let trimmed = Array(newValue.prefix(8000))
-            defaults.set(trimmed, forKey: doneKey)
-        }
+    /// Идентификаторы уже загруженных — упорядоченный список, режем самые старые.
+    private var doneIds: [String] {
+        get { defaults.stringArray(forKey: doneKey) ?? [] }
+        set { defaults.set(Array(newValue.suffix(8000)), forKey: doneKey) }
     }
 
-    private var pendingIds: Set<String> {
-        get { Set(defaults.stringArray(forKey: pendingKey) ?? []) }
-        set { defaults.set(Array(newValue.prefix(2000)), forKey: pendingKey) }
+    private var pendingIds: [String] {
+        get { defaults.stringArray(forKey: pendingKey) ?? [] }
+        set { defaults.set(Array(newValue.suffix(2000)), forKey: pendingKey) }
+    }
+
+    private var cursor: Date? {
+        get { defaults.object(forKey: cursorKey) as? Date }
+        set { if let newValue { defaults.set(newValue, forKey: cursorKey) } else { defaults.removeObject(forKey: cursorKey) } }
     }
 
     private init() {
@@ -55,6 +67,7 @@ final class PhotoSync: ObservableObject {
     func syncNow() async {
         guard !syncing else { return }
         syncing = true
+        syncCancelled = false
         defer { syncing = false }
         guard enabled else {
             status = "Выключено"
@@ -69,58 +82,71 @@ final class PhotoSync: ObservableObject {
             return
         }
 
-        let done = doneIds
-        let pending = pendingIds
-        let assets = fetchNewAssets(limit: 12, excluding: done.union(pending))
-        guard !assets.isEmpty else {
-            status = pending.isEmpty ? "Всё загружено" : "Ждёт: \(pending.count)"
-            return
-        }
-
-        status = "Готовлю \(assets.count) файлов…"
+        let deadline = Date().addingTimeInterval(timeBudget)
         var added = 0
-        for asset in assets {
-            if Task.isCancelled { break }
-            await Task.yield()
-            guard let exported = await export(asset) else { continue }
-            do {
-                try await UploadCenter.shared.enqueue(
-                    fileURL: exported.url,
-                    name: exported.name,
-                    parentId: 0,
-                    assetId: asset.localIdentifier
-                )
-                var set = pendingIds
-                set.insert(asset.localIdentifier)
-                pendingIds = set
-                added += 1
-            } catch {
-                // не смогли поставить в очередь — попробуем в следующий раз
+        var scanned = 0
+
+        while !syncCancelled && !Task.isCancelled && Date() < deadline && scanned < batchLimit {
+            let exclude = Set(doneIds + pendingIds)
+            let limit = min(12, batchLimit - scanned)
+            let assets = fetchNewAssets(limit: limit, excluding: exclude)
+            if assets.isEmpty { break }
+
+            status = "Готовлю \(assets.count) файлов…"
+            for asset in assets {
+                if syncCancelled || Task.isCancelled || Date() >= deadline { break }
+                scanned += 1
+                await Task.yield()
+                guard let exported = await export(asset) else { continue }
+                do {
+                    try await UploadCenter.shared.enqueue(
+                        fileURL: exported.url,
+                        name: exported.name,
+                        parentId: 0,
+                        assetId: asset.localIdentifier
+                    )
+                    var set = pendingIds
+                    if !set.contains(asset.localIdentifier) { set.append(asset.localIdentifier) }
+                    pendingIds = set
+                    added += 1
+                } catch {
+                    // не смогли поставить в очередь — попробуем в следующий раз
+                }
+                try? FileManager.default.removeItem(at: exported.url)
             }
-            try? FileManager.default.removeItem(at: exported.url)
+
+            if let newest = assets.compactMap({ $0.creationDate }).max() {
+                cursor = newest
+                defaults.set(newest, forKey: lastKey)
+                lastSync = newest
+            }
+            if assets.count < limit { break }
         }
 
-        if let newest = assets.compactMap({ $0.creationDate }).max() {
-            defaults.set(newest, forKey: lastKey)
-            lastSync = newest
-        }
         UploadCenter.shared.resume()
+        scheduleBackground()
         refreshStatus(extra: added)
+    }
+
+    /// Отмена текущего прохода (например, iOS сворачивает фоновую задачу).
+    func cancelSync() {
+        syncCancelled = true
+        bgTask?.cancel()
     }
 
     func markDone(_ assetId: String) {
         var done = doneIds
-        done.insert(assetId)
+        if !done.contains(assetId) { done.append(assetId) }
         doneIds = done
         var pending = pendingIds
-        pending.remove(assetId)
+        pending.removeAll { $0 == assetId }
         pendingIds = pending
         refreshStatus()
     }
 
     func markFailed(_ assetId: String) {
         var pending = pendingIds
-        pending.remove(assetId)
+        pending.removeAll { $0 == assetId }
         pendingIds = pending
         refreshStatus()
     }
@@ -134,9 +160,23 @@ final class PhotoSync: ObservableObject {
                 return
             }
             Task { @MainActor in
-                PhotoSync.shared.scheduleBackground()
-                await PhotoSync.shared.syncNow()
-                refresh.setTaskCompleted(success: true)
+                let sync = PhotoSync.shared
+                let completion = TaskCompletion()
+                sync.scheduleBackground()
+                refresh.expirationHandler = {
+                    Task { @MainActor in
+                        sync.cancelSync()
+                        if completion.finish() { refresh.setTaskCompleted(success: false) }
+                    }
+                }
+                let work = Task { @MainActor in
+                    await InboxImporter.shared.importPending()
+                    await sync.syncNow()
+                    if completion.finish() { refresh.setTaskCompleted(success: true) }
+                }
+                sync.bgTask = work
+                _ = await work.result
+                sync.bgTask = nil
             }
         }
     }
@@ -144,8 +184,24 @@ final class PhotoSync: ObservableObject {
     func scheduleBackground() {
         guard enabled else { return }
         let request = BGAppRefreshTaskRequest(identifier: PhotoSync.taskIdentifier)
-        request.earliestBeginDate = Date(timeIntervalSinceNow: 30 * 60)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
         try? BGTaskScheduler.shared.submit(request)
+    }
+
+    /// Короткий проход при уходе в фон: iOS даёт около 30 секунд.
+    func beginBackgroundSync() {
+        guard enabled, !syncing else { return }
+        let app = UIApplication.shared
+        var taskId: UIBackgroundTaskIdentifier = .invalid
+        taskId = app.beginBackgroundTask(withName: "gallery-sync") {
+            Task { @MainActor in PhotoSync.shared.cancelSync() }
+            if taskId != .invalid { app.endBackgroundTask(taskId); taskId = .invalid }
+        }
+        Task { @MainActor in
+            await InboxImporter.shared.importPending()
+            await syncNow()
+            if taskId != .invalid { app.endBackgroundTask(taskId); taskId = .invalid }
+        }
     }
 
     // MARK: - Доступ и выборка
@@ -171,11 +227,15 @@ final class PhotoSync: ObservableObject {
     private func fetchNewAssets(limit: Int, excluding: Set<String>) -> [PHAsset] {
         let options = PHFetchOptions()
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
-        options.predicate = NSPredicate(
-            format: "mediaType == %d OR mediaType == %d",
-            PHAssetMediaType.image.rawValue,
-            PHAssetMediaType.video.rawValue
-        )
+        var format = "mediaType == %d OR mediaType == %d"
+        var args: [Any] = [PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue]
+        // Не пересканируем всю библиотеку: смотрим на два дня назад от курсора,
+        // чтобы подхватить снимки, у которых поправили дату.
+        if let cursor {
+            format = "(mediaType == %d OR mediaType == %d) AND creationDate > %@"
+            args.append(cursor.addingTimeInterval(-2 * 24 * 3600) as NSDate)
+        }
+        options.predicate = NSPredicate(format: format, argumentArray: args)
         let result = PHAsset.fetchAssets(with: options)
         var out: [PHAsset] = []
         result.enumerateObjects { asset, _, stop in
@@ -234,5 +294,16 @@ final class PhotoSync: ObservableObject {
         formatter.timeZone = TimeZone(identifier: "Europe/Moscow")
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
         return formatter.string(from: date)
+    }
+}
+
+/// Гарантирует однократное завершение фоновой задачи.
+@MainActor
+private final class TaskCompletion {
+    private var done = false
+    func finish() -> Bool {
+        if done { return false }
+        done = true
+        return true
     }
 }

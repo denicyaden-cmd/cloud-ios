@@ -35,14 +35,17 @@ struct CloudApp: App {
                 case .background, .inactive:
                     app.lockIfNeeded()
                     if phase == .background {
-                        PhotoSync.shared.scheduleBackground()
+                        PhotoSync.shared.beginBackgroundSync()
                     }
                 case .active:
                     if app.isLocked {
                         Task { await app.unlock() }
                     }
                     UploadCenter.shared.resume()
-                    Task { await PhotoSync.shared.syncNow() }
+                    Task {
+                        await InboxImporter.shared.importPending()
+                        await PhotoSync.shared.syncNow()
+                    }
                 default:
                     break
                 }

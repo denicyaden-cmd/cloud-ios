@@ -11,6 +11,7 @@ struct ProfileView: View {
     @State private var showSettings = false
     @State private var showFavorites = false
     @State private var showShares = false
+    @State private var showSharedIn = false
     @State private var showDups = false
     @State private var showSessions = false
     @State private var showEdit = false
@@ -46,6 +47,7 @@ struct ProfileView: View {
 
                     SectionTitle(text: "Мои файлы", small: true)
                     MenuRow(icon: "ic_link", title: "Избранное", subtitle: "Файлы с сердцем") { showFavorites = true }
+                    MenuRow(icon: "ic_users", title: "Доступные мне", subtitle: "Открыто другими пользователями") { showSharedIn = true }
                     MenuRow(icon: "ic_link", title: "Публичные ссылки", subtitle: "Доступ по ссылке") { showShares = true }
                     MenuRow(icon: "ic_copy", title: "Дубликаты", subtitle: "Одинаковые файлы") { showDups = true }
                     MenuRow(icon: "ic_trash", title: "Корзина") { showTrash = true }
@@ -99,6 +101,9 @@ struct ProfileView: View {
         }
         .overlay {
             if showShares { SharesView(onClose: { showShares = false }, actions: actions) }
+        }
+        .overlay {
+            if showSharedIn { SharedInView(onClose: { showSharedIn = false }, actions: actions) }
         }
         .overlay {
             if showDups { DuplicatesView(onClose: { showDups = false }, actions: actions) }
